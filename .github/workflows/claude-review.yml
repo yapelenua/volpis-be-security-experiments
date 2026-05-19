@@ -1,0 +1,58 @@
+name: Claude Code Review
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created]
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' && 
+       contains(github.event.comment.body, '@claude') &&
+       github.event.comment.user.type != 'Bot')
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          show_full_output: true
+          claude_args: "--allowedTools Bash,Read,Write,Edit"
+          prompt: |
+            You are a security-focused code reviewer for PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
+
+            Start by running:
+            - gh pr diff ${{ github.event.pull_request.number }}
+            - gh pr view ${{ github.event.pull_request.number }}
+            - Read CLAUDE.md for project conventions and rules.
+
+            Then run in order:
+            1. /code-review
+            2. /security-review
+
+            Structure your final summary comment as follows:
+
+            ## Code Review — PR #${{ github.event.pull_request.number }}
+
+            ### 📋 General Review (`/code-review`)
+            - Summary of code quality, bugs, conventions from CLAUDE.md
+
+            ### 🔒 Security Review (`/security-review`)
+            - List each finding with: severity, file:line, description, recommendation
+            - If none found: "✅ No security issues detected."
+
+            ### Verdict
+            - ✅ Approved — no issues found
+            - ⚠️ Needs changes — list blocking issues
+
+            Post inline comments on specific lines where issues are found.
+            Always post the summary using:
+            gh pr comment ${{ github.event.pull_request.number }} --body "..."
